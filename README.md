@@ -193,13 +193,13 @@ Como los datos actualmente viven en el "localStorage" del navegador, las cuentas
 Requisitos: Node.js 22 y MongoDB 8 corriendo en `127.0.0.1:27017`.
 
 ```bash
-git clone <url-del-repo> api
-cd api
+git clone https://github.com/felipesaavedra2-udp/CASINO-ONLINE-GRUPO9.git
+cd CASINO-ONLINE-GRUPO9/backend
 npm ci
 cp .env.example .env     # completar JWT_SECRET con un secreto largo
 ```
 
-Variables de entorno (`.env.example` trae solo nombres y valores de ejemplo):
+Variables de entorno (`backend/.env.example` trae solo nombres y valores de ejemplo):
 
 | Variable | Para qué sirve | Ejemplo |
 |---|---|---|
@@ -213,21 +213,27 @@ Si falta `MONGODB_URI` o `JWT_SECRET`, el servidor se detiene al arrancar y dice
 ### Desarrollo local
 
 ```bash
+cd backend
+npm start                # node --env-file-if-exists=.env server.js
 npm run dev              # node --watch --env-file=.env server.js
 ```
 
 ### Producción (EC2 con systemd)
 
+El repositorio vive en `/home/ubuntu/CASINO-ONLINE-GRUPO9` (carpeta `backend/`), mientras que
+nginx sirve el frontend desde `/var/www/casino-nueva-version` (configurado en
+`/etc/nginx/sites-enabled/udp-grand-casino`) y reenvía `/api/` al puerto `8001` (ver
+`backend/deploy/nginx-casino.conf`):
+
 ```bash
-sudo cp deploy/api.service /etc/systemd/system/api.service
+sudo cp backend/deploy/api.service /etc/systemd/system/api.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now api
 systemctl status api
 journalctl -u api -f
 ```
 
-El servicio se reinicia solo si se cae (`Restart=always`). nginx sirve el frontend en `/`
-y reenvía `/api/` al puerto 8001 (ver `deploy/nginx-casino.conf`).
+El servicio se reinicia solo si se cae (`Restart=always`).
 
 ### Probar que la API responde
 

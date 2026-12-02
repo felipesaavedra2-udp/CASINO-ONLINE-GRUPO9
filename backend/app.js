@@ -9,8 +9,6 @@ const app = express();
 
 app.use(logger);
 app.use(express.json());
-app.use(express.static(require('path').join(__dirname, '..')));
-
 
 app.use('/api/salud', crearRouterSalud(estadoBD));
 
