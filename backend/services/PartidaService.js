@@ -1,4 +1,4 @@
-﻿const crypto = require('crypto');
+const crypto = require('crypto');
 const { falla } = require('./errores');
 
 const ID = /^[a-fA-F0-9]{24}$/;
@@ -149,10 +149,24 @@ class PartidaService {
 
     let saldoFinal = saldoResultante;
     if (pagoAdicional > 0) {
-      const acreditado = await this.partidaRepo.aplicarCambioSaldo(usuarioId, pagoAdicional, 0);
-      if (acreditado === null) {
-        await this.partidaRepo.revertirCambioSaldo(usuarioId, -monto);
-        throw falla(500, 'No se pudo acreditar el premio de la partida');
+      let acreditado = null;
+      let errorAcreditacion = null;
+      try {
+        acreditado = await this.partidaRepo.aplicarCambioSaldo(usuarioId, pagoAdicional, 0);
+      } catch (error) {
+        errorAcreditacion = error;
+      }
+      if (acreditado === null || errorAcreditacion) {
+        try {
+          await this.partidaRepo.revertirCambioSaldo(usuarioId, -monto);
+        } catch (errRevert) {
+          console.error('CRÍTICO: no se pudo revertir apuesta tras fallo al acreditar premio', {
+            usuarioId,
+            monto,
+            errRevert,
+          });
+        }
+        throw falla(500, 'No se pudo acreditar el premio de la partida; la apuesta fue restaurada');
       }
       saldoFinal = acreditado;
     }
