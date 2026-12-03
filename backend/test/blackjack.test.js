@@ -94,9 +94,11 @@ class PartidaRepositoryMemoria {
   }
 
   async revertirCambioSaldo(usuarioId, deltaAplicado) {
-    const usuario = this.usuarioRepo.items.find((u) => u.id === usuarioId);
-    if (usuario) usuario.saldo -= deltaAplicado;
-  }
+  const usuario = this.usuarioRepo.items.find((u) => u.id === usuarioId);
+  if (!usuario) return false;
+  usuario.saldo -= deltaAplicado;
+  return true;
+}
 
   async crear(datos) {
     const partida = { id: nuevoId(this.siguienteId++), ...copia(datos), creado: new Date().toISOString() };
@@ -205,6 +207,16 @@ class ManoRepositoryMemoria {
     mano.revision += 1;
     return copia(mano);
   }
+  async reabrir(id) {
+  const mano = this.items.find((m) => m.id === id);
+  if (!mano) return null;
+  mano.estado = 'jugando';
+  delete mano.resultado;
+  delete mano.neto;
+  mano.revision += 1;
+  return copia(mano);
+}
+
 
   async sumarReservadoUsuario(usuarioId) {
     return this.items
@@ -644,20 +656,74 @@ describe('API /api/manos (blackjack)', () => {
     assert.equal(partidaRepo.items.length, 1, 'se registra una sola partida');
   });
 
-  it('restaura el saldo si falla el registro de la partida', async () => {
-    const { app, usuarioRepo, partidaRepo } = crearEscenario(['10', '9', '10', '8']);
+    it('impide que una pérdida deje el saldo negativo si otro juego gastó la reserva', async () => {
+    const { app, usuarioRepo, partidaRepo } = crearEscenario(['10', '7', '10', '9']);
     const { token } = await registrarYEntrar(app, 'Ana', 'ana@test.cl');
-    const reparto = await peticion(app, 'POST', '/api/manos', { token, cuerpo: { monto: 100 } });
 
-    partidaRepo.crear = async () => {
-      throw new Error('Mongo caído');
-    };
+    const reparto = await peticion(app, 'POST', '/api/manos', { token, cuerpo: { monto: 400 } });
+    // Simulamos que otro juego gastó 800 créditos mientras la mano seguía abierta (quedan 200 < 400).
+    usuarioRepo.items[0].saldo = 200;
 
     const plantarse = await peticion(app, 'PATCH', `/api/manos/${reparto.datos.id}`, {
       token,
       cuerpo: { estado: 'plantada', revision: 0 },
     });
-    assert.equal(plantarse.status, 500);
-    assert.equal(usuarioRepo.items[0].saldo, 1000);
+    assert.equal(plantarse.status, 409);
+    assert.equal(usuarioRepo.items[0].saldo, 200, 'el saldo nunca baja de 0');
+    assert.equal(partidaRepo.items.length, 0);
+
+    const activa = await peticion(app, 'GET', '/api/manos?estado=jugando', { token });
+    assert.equal(activa.datos.length, 1);
+    assert.equal(activa.datos[0].estado, 'jugando');
   });
-});
+
+  it('mantiene mano, saldo e historial coherentes si falla el guardado o la reversión', async () => {
+    const { app, usuarioRepo, partidaRepo } = crearEscenario(['10', '9', '10', '8']);
+    const { token } = await registrarYEntrar(app, 'Ana', 'ana@test.cl');
+    const reparto = await peticion(app, 'POST', '/api/manos', { token, cuerpo: { monto: 100 } });
+
+    const crearOriginal = partidaRepo.crear.bind(partidaRepo);
+    partidaRepo.crear = async () => {
+      throw new Error('Mongo caído');
+    };
+
+    const fallo = await peticion(app, 'PATCH', `/api/manos/${reparto.datos.id}`, {
+      token,
+      cuerpo: { estado: 'plantada', revision: 0 },
+    });
+    assert.equal(fallo.status, 500);
+    assert.match(fallo.datos.error, /saldo fue restaurado/);
+    assert.equal(usuarioRepo.items[0].saldo, 1000);
+    assert.equal(partidaRepo.items.length, 0);
+
+    // La mano volvió a estado 'jugando' con revisión incrementada, permitiendo reintentar.
+    const activa = await peticion(app, 'GET', '/api/manos?estado=jugando', { token });
+    assert.equal(activa.datos.length, 1);
+    assert.equal(activa.datos[0].estado, 'jugando');
+
+    // Al reintentar con la base recuperada, cierra bien y registra en el historial.
+    partidaRepo.crear = crearOriginal;
+    const reintento = await peticion(app, 'PATCH', `/api/manos/${reparto.datos.id}`, {
+      token,
+      cuerpo: { estado: 'plantada', revision: activa.datos[0].revision },
+    });
+    assert.equal(reintento.status, 200);
+    assert.equal(reintento.datos.estado, 'terminada');
+    assert.equal(usuarioRepo.items[0].saldo, 1100);
+    assert.equal(partidaRepo.items.length, 1);
+
+    // Caso crítico: si falla guardar el historial Y TAMBIÉN falla revertir el saldo.
+    const reparto2 = await peticion(app, 'POST', '/api/manos', { token, cuerpo: { monto: 100 } });
+    partidaRepo.crear = async () => {
+      throw new Error('Mongo caído');
+    };
+    partidaRepo.revertirCambioSaldo = async () => false;
+
+    const falloCritico = await peticion(app, 'PATCH', `/api/manos/${reparto2.datos.id}`, {
+      token,
+      cuerpo: { estado: 'plantada', revision: 0 },
+    });
+    assert.equal(falloCritico.status, 500);
+    assert.match(falloCritico.datos.error, /no se pudo restaurar el saldo/);
+    assert.equal(partidaRepo.items.length, 1);
+  });

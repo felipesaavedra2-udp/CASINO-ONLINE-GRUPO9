@@ -34,6 +34,20 @@ class ManoRepository {
     return mano ? mano.toJSON() : null;
   }
 
+  // Si falla el registro del historial al cerrar, reabre la mano para que no quede inconsistente.
+  async reabrir(id) {
+    const mano = await Mano.findByIdAndUpdate(
+      id,
+      {
+        $set: { estado: 'jugando' },
+        $unset: { resultado: 1, neto: 1 },
+        $inc: { revision: 1 },
+      },
+      { new: true, runValidators: true }
+    );
+    return mano ? mano.toJSON() : null;
+  }
+
   async sumarReservadoUsuario(usuarioId) {
     const manos = await Mano.find({ usuarioId, estado: 'jugando' }).select('monto').lean();
     return manos.reduce((suma, m) => suma + m.monto, 0);
