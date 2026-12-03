@@ -692,7 +692,8 @@ describe('API /api/manos (blackjack)', () => {
       cuerpo: { estado: 'plantada', revision: 0 },
     });
     assert.equal(fallo.status, 500);
-    assert.match(fallo.datos.error, /saldo fue restaurado/);
+    assert.equal(fallo.datos.error, 'Error interno del servidor');
+
     assert.equal(usuarioRepo.items[0].saldo, 1000);
     assert.equal(partidaRepo.items.length, 0);
 
@@ -724,7 +725,8 @@ describe('API /api/manos (blackjack)', () => {
       cuerpo: { estado: 'plantada', revision: 0 },
     });
     assert.equal(falloCritico.status, 500);
-    assert.match(falloCritico.datos.error, /no se pudo restaurar el saldo/);
+    assert.equal(falloCritico.datos.error, 'Error interno del servidor');
+
         assert.equal(partidaRepo.items.length, 1);
   });
 });
