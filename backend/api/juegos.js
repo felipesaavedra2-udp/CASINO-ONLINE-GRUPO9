@@ -1,14 +1,15 @@
+
 const express = require('express');
 
 function crearRouterJuegos(juegoService, exigirToken, exigirAdmin) {
   const router = express.Router();
 
-  router.get('/', async (req, res) => {
+  router.get('/', exigirToken, async (req, res) => {
     const soloActivos = req.query.activo === 'true';
     res.json(await juegoService.listar({ soloActivos }));
   });
 
-  router.get('/:id', async (req, res) => {
+  router.get('/:id', exigirToken, async (req, res) => {
     res.json(await juegoService.obtener(req.params.id));
   });
 
@@ -34,3 +35,4 @@ function crearRouterJuegos(juegoService, exigirToken, exigirAdmin) {
 }
 
 module.exports = crearRouterJuegos;
+

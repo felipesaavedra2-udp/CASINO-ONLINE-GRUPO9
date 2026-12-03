@@ -1,4 +1,4 @@
-const { falla } = require('./errores');
+﻿const { falla } = require('./errores');
 
 const VALORES = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 const PALOS = ['♠', '♥', '♦', '♣'];
@@ -58,11 +58,7 @@ class ManoService {
   }
 
   validarRevision(revision) {
-    const numero = Number(revision);
-    if (revision === undefined || revision === null || revision === '' || !Number.isInteger(numero)) {
-      throw falla(400, 'La revisión de la mano es obligatoria.');
-    }
-    return numero;
+    if (typeof revision !== 'number' || !Number.isInteger(revision) || revision < 0) { throw falla(400, 'La revisión de la mano es obligatoria y debe ser un entero.'); } return revision;
   }
 
   async obtenerUsuario(usuarioId) {
@@ -275,3 +271,4 @@ class ManoService {
 }
 
 module.exports = { ManoService };
+

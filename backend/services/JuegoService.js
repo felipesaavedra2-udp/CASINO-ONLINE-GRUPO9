@@ -1,6 +1,12 @@
-const { falla } = require('./errores');
+﻿const { falla } = require('./errores');
 
 const RUTA = /^\/[\w\-./]*\.html$/;
+
+function validarObjeto(datos) {
+  if (!datos || typeof datos !== 'object' || Array.isArray(datos)) {
+    throw falla(400, 'El cuerpo debe ser un objeto JSON.');
+  }
+}
 
 class JuegoService {
   constructor(juegoRepo, manoRepo) {
@@ -38,9 +44,21 @@ class JuegoService {
   }
 
   async validar(datos, idActual = null) {
-    const nombre = String(datos?.nombre ?? '').trim();
-    const descripcion = String(datos?.descripcion ?? '').trim();
-    const ruta = String(datos?.ruta ?? '').trim();
+    validarObjeto(datos);
+
+    if (typeof datos.nombre !== 'string') {
+      throw falla(400, 'El nombre del juego debe ser texto.');
+    }
+    if (datos.descripcion !== undefined && typeof datos.descripcion !== 'string') {
+      throw falla(400, 'La descripción del juego debe ser texto.');
+    }
+    if (datos.ruta !== undefined && typeof datos.ruta !== 'string') {
+      throw falla(400, 'La ruta del juego debe ser texto.');
+    }
+
+    const nombre = datos.nombre.trim();
+    const descripcion = (datos.descripcion ?? '').trim();
+    const ruta = (datos.ruta ?? '').trim();
 
     if (nombre.length < 2) {
       throw falla(400, 'El nombre del juego debe tener al menos 2 caracteres.');
@@ -87,7 +105,6 @@ class JuegoService {
     return this.juegoRepo.crear({ ...limpio, activo });
   }
 
-  // PUT: reemplaza todos los campos editables; lo que no venga vuelve a su valor por defecto.
   async reemplazar(id, datos) {
     await this.obtener(id);
     const limpio = await this.validar(datos, id);
@@ -95,11 +112,11 @@ class JuegoService {
     return this.juegoRepo.editar(id, { ...limpio, activo });
   }
 
-  // PATCH: cambia solo los campos que lleguen (por ejemplo { activo: false }).
   async actualizar(id, datos) {
+    validarObjeto(datos);
     const actual = await this.obtener(id);
 
-    const campos = ['nombre', 'descripcion', 'ruta', 'activo'].filter((c) => datos?.[c] !== undefined);
+    const campos = ['nombre', 'descripcion', 'ruta', 'activo'].filter((c) => datos[c] !== undefined);
     if (campos.length === 0) {
       throw falla(400, 'Envía al menos un campo para actualizar: nombre, descripcion, ruta o activo.');
     }
