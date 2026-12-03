@@ -157,8 +157,10 @@ class PartidaService {
         errorAcreditacion = error;
       }
       if (acreditado === null || errorAcreditacion) {
+        let revertido = false;
         try {
           await this.partidaRepo.revertirCambioSaldo(usuarioId, -monto);
+          revertido = true;
         } catch (errRevert) {
           console.error('CRÍTICO: no se pudo revertir apuesta tras fallo al acreditar premio', {
             usuarioId,
@@ -166,7 +168,10 @@ class PartidaService {
             errRevert,
           });
         }
-        throw falla(500, 'No se pudo acreditar el premio de la partida; la apuesta fue restaurada');
+        if (revertido) {
+          throw falla(500, 'No se pudo acreditar el premio de la partida; la apuesta fue restaurada');
+        }
+        throw falla(500, 'No se pudo acreditar el premio de la partida y no se pudo confirmar la restauración de la apuesta');
       }
       saldoFinal = acreditado;
     }
@@ -191,15 +196,20 @@ class PartidaService {
         partida,
         saldo: saldoFinal,
       };
-   } catch (error) {
-  const netoAplicado = evaluacion.deltaSaldo;
-  try {
-    await this.partidaRepo.revertirCambioSaldo(usuarioId, netoAplicado);
-  } catch (errRevert) {
-    console.error('CRÍTICO: no se pudo revertir saldo', { usuarioId, netoAplicado, errRevert });
-  }
-  throw falla(500, 'Error al registrar la partida; el saldo fue restaurado');
-}
+    } catch (error) {
+      const netoAplicado = evaluacion.deltaSaldo;
+      let revertido = false;
+      try {
+        await this.partidaRepo.revertirCambioSaldo(usuarioId, netoAplicado);
+        revertido = true;
+      } catch (errRevert) {
+        console.error('CRÍTICO: no se pudo revertir saldo', { usuarioId, netoAplicado, errRevert });
+      }
+      if (revertido) {
+        throw falla(500, 'Error al registrar la partida; el saldo fue restaurado');
+      }
+      throw falla(500, 'Error al registrar la partida y no se pudo confirmar la restauración del saldo');
+    }
   }
 
   async historialUsuario(usuarioId) {

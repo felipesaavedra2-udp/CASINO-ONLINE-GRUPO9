@@ -1,5 +1,5 @@
 import { registrarPWA } from './pwa.js';
-import { LocalStorageRepository } from './repositorio/LocalStorageRepository.js';
+import { ApiRepository } from './repositorio/ApiRepository.js';
 import { UsuarioService } from './servicios/UsuarioService.js';
 import { JuegoService } from './servicios/JuegoService.js';
 import { ReporteService } from './servicios/ReporteService.js';
@@ -27,7 +27,7 @@ import { crearAvisoConexion } from './componentes/avisoConexion.js';
 import { inicializarJuegos } from './inicializarJuegos.js';
 import { formatearCreditos, formatearFecha } from './formato.js';
 
-const repo = new LocalStorageRepository();
+const repo = new ApiRepository();
 const usuarios = new UsuarioService(repo);
 const juegos = new JuegoService(repo);
 const reportes = new ReporteService(repo, usuarios, juegos);

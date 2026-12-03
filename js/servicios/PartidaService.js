@@ -1,98 +1,8 @@
-﻿const COLECCION = 'partidas';
+const COLECCION = 'partidas';
 const ROJOS = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
 const VALORES = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 const PALOS = ['♠', '♥', '♦', '♣'];
 const RESULTADOS = ['Ganó', 'Perdió', 'Empate'];
-
-function obtenerStorageNavegador() {
-  try {
-    return typeof window !== 'undefined' && window.localStorage ? window.localStorage : null;
-  } catch {
-    return null;
-  }
-}
-
-function leerTokenJwt() {
-  const storage = obtenerStorageNavegador();
-  if (!storage) return null;
-
-  for (const clave of ['token', 'jwt', 'authToken', 'casino:token']) {
-    const directo = storage.getItem(clave);
-    if (directo && directo.split('.').length === 3) return directo.trim();
-  }
-
-  try {
-    const rawSesion = storage.getItem('casino:sesion');
-    if (rawSesion) {
-      const lista = JSON.parse(rawSesion);
-      const actual = Array.isArray(lista) ? lista.find(s => s.id === 'actual') : lista;
-      if (actual?.token && String(actual.token).split('.').length === 3) {
-        return String(actual.token).trim();
-      }
-    }
-  } catch {
-    // Ignorar errores de parseo si no hay sesión remota
-  }
-
-  return null;
-}
-
-function obtenerBaseApi() {
-  if (typeof window !== 'undefined' && typeof window.API_URL === 'string' && window.API_URL.trim() !== '') {
-    return window.API_URL.replace(/\/+$/, '');
-  }
-  const storage = obtenerStorageNavegador();
-  const guardada = storage?.getItem('apiUrl');
-  if (guardada && guardada.trim() !== '') {
-    return guardada.replace(/\/+$/, '');
-  }
-  return '/api';
-}
-
-function mapearApuestaParaBackend(apuesta) {
-  const tipo = String(apuesta?.tipo ?? '').trim().toLowerCase();
-  const valor = String(apuesta?.valor ?? '').trim().toLowerCase();
-  const monto = Number(apuesta?.monto);
-
-  if (tipo === 'numero') {
-    return { tipoApuesta: 'numero', valorApostado: valor === '' ? '' : Number(valor), apuesta: monto };
-  }
-  if (tipo === 'color') {
-    return { tipoApuesta: 'color', valorApostado: valor, apuesta: monto };
-  }
-  if (tipo === 'paridad') {
-    return { tipoApuesta: 'paridad', valorApostado: valor, apuesta: monto };
-  }
-  if (tipo === 'rango' || tipo === 'mitad') {
-    const mitad = valor === '1-18' || valor === 'bajo' ? 'bajo' : (valor === '19-36' || valor === 'alto' ? 'alto' : valor);
-    return { tipoApuesta: 'mitad', valorApostado: mitad, apuesta: monto };
-  }
-  return { tipoApuesta: tipo, valorApostado: valor, apuesta: monto };
-}
-
-function normalizarPartidaRemota(p) {
-  const juegoCrudo = String(p.juego ?? 'ruleta');
-  const juego = juegoCrudo.charAt(0).toUpperCase() + juegoCrudo.slice(1);
-  const neto = Number(p.deltaSaldo ?? p.neto ?? 0);
-  let resultado = p.resultado;
-  if (!resultado) {
-    if (neto === 0 && p.gano === false && p.juego === 'blackjack') resultado = 'Empate';
-    else resultado = p.gano ? 'Ganó' : 'Perdió';
-  }
-
-  return {
-    id: p.id,
-    usuarioId: p.usuarioId,
-    juego,
-    monto: Number(p.montoApuesta ?? p.monto ?? 0),
-    resultado,
-    neto,
-    fecha: p.creado ?? p.fecha ?? new Date().toISOString(),
-    detalle: p.detalle ?? (p.numeroGanador !== undefined
-      ? `Apostó a ${p.tipoApuesta} ${p.valorApostado}; salió el ${p.numeroGanador} (${p.colorGanador})`
-      : ''),
-  };
-}
 
 export class PartidaService {
   constructor(repo, usuarios, juegos, azar = Math.random) {
@@ -102,30 +12,6 @@ export class PartidaService {
     this.azar = azar;
   }
 
-  usarBackendRemoto() {
-    return Boolean(leerTokenJwt()) && typeof fetch === 'function';
-  }
-
-  async peticionApi(ruta, opciones = {}) {
-    const token = leerTokenJwt();
-    if (!token) throw new Error('Sesión expirada. Inicia sesión nuevamente.');
-
-    const respuesta = await fetch(`${obtenerBaseApi()}${ruta}`, {
-      ...opciones,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-        ...(opciones.headers || {}),
-      },
-    });
-
-    const datos = await respuesta.json().catch(() => ({}));
-    if (!respuesta.ok) {
-      throw new Error(datos.error || datos.mensaje || `Error del servidor (${respuesta.status})`);
-    }
-    return datos;
-  }
-
   async sincronizarSaldoLocal(usuarioId, saldo) {
     try {
       const usuarios = await this.repo.listar('usuarios');
@@ -133,7 +19,7 @@ export class PartidaService {
         await this.repo.editar('usuarios', { id: usuarioId, saldo });
       }
     } catch {
-      // Si el usuario solo vive en backend, ignoramos sincronización local
+      // Si el usuario solo existe en backend, ignoramos sincronización local
     }
   }
 
@@ -191,18 +77,16 @@ export class PartidaService {
   }
 
   async listar() {
-    if (this.usarBackendRemoto()) {
-      const lista = await this.peticionApi('/partidas');
-      return Array.isArray(lista) ? lista.map(normalizarPartidaRemota) : [];
+    if (this.repo?.esRemoto) {
+      return this.repo.listar(COLECCION);
     }
     const partidas = await this.repo.listar(COLECCION);
     return partidas.sort((a, b) => b.fecha.localeCompare(a.fecha));
   }
 
   async listarPorUsuario(usuarioId) {
-    if (this.usarBackendRemoto()) {
-      const lista = await this.peticionApi('/partidas');
-      return Array.isArray(lista) ? lista.map(normalizarPartidaRemota) : [];
+    if (this.repo?.esRemoto) {
+      return this.repo.listar(COLECCION);
     }
     const partidas = await this.listar();
     return partidas.filter(p => p.usuarioId === usuarioId);
@@ -218,9 +102,8 @@ export class PartidaService {
   }
 
   async saldoDe(usuarioId) {
-    if (this.usarBackendRemoto()) {
-      const perfil = await this.peticionApi('/usuarios/me');
-      const saldo = Number(perfil.saldo ?? 0);
+    if (this.repo?.esRemoto) {
+      const saldo = await this.repo.obtenerSaldo();
       await this.sincronizarSaldoLocal(usuarioId, saldo);
       return saldo;
     }
@@ -260,9 +143,8 @@ export class PartidaService {
   }
 
   async buscar(id) {
-    if (this.usarBackendRemoto()) {
-      const partida = await this.peticionApi(`/partidas/${id}`);
-      return normalizarPartidaRemota(partida);
+    if (this.repo?.esRemoto) {
+      return this.repo.buscar(COLECCION, id);
     }
     const partidas = await this.repo.listar(COLECCION);
     const partida = partidas.find(p => p.id === id);
@@ -341,32 +223,22 @@ export class PartidaService {
   }
 
   async girarRuleta(usuarioId, apuesta) {
-    if (this.usarBackendRemoto()) {
-      const payload = mapearApuestaParaBackend(apuesta);
-      const respuesta = await this.peticionApi('/partidas/ruleta', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-
-      const p = respuesta.partida || {};
-      const saldo = Number(respuesta.saldo ?? p.saldoResultante ?? 0);
-      await this.sincronizarSaldoLocal(usuarioId, saldo);
-
-      return {
-        numero: p.numeroGanador,
-        color: p.colorGanador,
-        gano: Boolean(p.gano),
-        neto: Number(p.deltaSaldo ?? 0),
-        saldo,
-      };
-    }
-
     await this.exigirJuegoActivo('Ruleta');
     const tipo = apuesta.tipo;
     const valor = String(apuesta.valor ?? '').trim().toLowerCase();
     this.validarApuestaRuleta(tipo, valor);
-    const { usuario, monto } = await this.validarMonto(usuarioId, apuesta.monto);
 
+    if (this.repo?.esRemoto) {
+      const monto = Number(apuesta.monto);
+      if (!Number.isSafeInteger(monto) || monto < 1) {
+        throw new Error('El monto debe ser un entero de al menos 1 crédito.');
+      }
+      const resultado = await this.repo.jugarRuleta({ tipo, valor, monto });
+      await this.sincronizarSaldoLocal(usuarioId, resultado.saldo);
+      return resultado;
+    }
+
+    const { usuario, monto } = await this.validarMonto(usuarioId, apuesta.monto);
     const numero = Math.floor(this.azar() * 37);
     const color = this.colorDe(numero);
     const gano = this.ganaApuesta(tipo, valor, numero, color);
