@@ -21,8 +21,9 @@ CIT2308 — Desarrollo Web y Móvil · UDP 2026-2 · Entrega 2 (frontend dinámi
 - Herramientas de administración para juegos, usuarios, saldos y partidas.
 - Interfaz adaptable, aviso de conexión y recursos para instalación como aplicación web.
 
-Los datos se guardan en el navegador; no se utiliza una base de datos central ni un servidor de
-aplicación. Cada navegador y origen mantiene sus propios datos.
+El frontend de la Entrega 2 todavía guarda sus datos en el navegador. La API de la Entrega 3
+implementa registro, login y consulta del perfil con MongoDB; su integración con la interfaz está
+pendiente. Las cuentas locales del frontend no son cuentas de la API.
 
 ## Tecnologías
 
@@ -209,6 +210,8 @@ Variables de entorno (`backend/.env.example` trae solo nombres y valores de ejem
 | `JWT_EXPIRA` | Duración del token | `1h` |
 
 Si falta `MONGODB_URI` o `JWT_SECRET`, el servidor se detiene al arrancar y dice cuál falta.
+`JWT_EXPIRA` admite un entero positivo y una unidad (`s`, `m`, `h`, `d`, `w`, `y`), como `30m`
+o `1h`. Sin unidad o con una duración inválida, la app también se detiene antes de escuchar.
 
 ### Desarrollo local
 
@@ -241,3 +244,82 @@ El servicio se reinicia solo si se cae (`Restart=always`).
 curl -i http://localhost:8001/api/salud        # 200 {"estado":"ok","baseDatos":"conectada"}
 curl -i http://localhost:8001/api/no-existe    # 404 {"error":"No existe GET /api/no-existe"}
 ```
+
+### Autenticación y perfil — API de la Entrega 3
+
+La API usa `ruta → servicio → repositorio → modelo`. `app.js` construye el repositorio Mongo,
+lo inyecta en `AuthService` y entrega el servicio a los routers y al middleware JWT.
+El contrato asíncrono del repositorio de autenticación es `agregar(datos)`,
+`buscarConHash(correo)` y `buscarPorId(id)`. El servicio no importa modelos ni recibe `req/res`.
+Las operaciones de administración se completarán en la rama de CRUD de usuarios.
+
+| Método | Ruta | Cuerpo JSON | Éxito | Errores esperados | Token |
+|---|---|---|---|---|---|
+| GET | `/api/salud` | Ninguno | 200 `{ estado, baseDatos }` | 500 interno | No |
+| POST | `/api/auth/registro` | `{ nombre, correo, clave, confirmar }` | 201 `{ token, usuario }`, `Location: /api/usuarios/<id>` | 400 entrada inválida, 409 correo duplicado, 500 interno | No |
+| POST | `/api/auth/login` | `{ correo, clave }` | 200 `{ token, usuario }` | 400 entrada inválida, 401 credenciales incorrectas, 500 interno | No |
+| GET | `/api/usuarios/me` | Ninguno | 200 usuario propio | 401 token ausente/inválido/vencido, 404 cuenta inexistente, 500 interno | Sí |
+| GET | `/api/usuarios/:id` | Ninguno | 200 usuario propio | 400 ID mal formado, 401 token ausente/inválido/vencido, 403 usuario ajeno, 404 inexistente, 500 interno | Sí |
+
+Todas las respuestas son JSON. Los errores tienen la forma `{ "error": "mensaje" }`.
+Una ruta inexistente responde 404 y un JSON mal formado responde 400 con esa misma forma.
+Los 401 incluyen `WWW-Authenticate: Bearer` y los 500 no entregan detalles internos.
+
+Registro exige un nombre de 2 a 40 caracteres después de quitar espacios de los extremos,
+correo válido y clave de al menos 4 caracteres, no completamente en blanco. La clave se conserva
+tal como se escribió, sin recortarla. Se rechazan claves de más de 72 bytes UTF-8 para evitar el
+truncamiento de bcrypt. `confirmar` debe coincidir con `clave`. Cuerpos vacíos, tipos inválidos y
+campos adicionales se rechazan con 400 antes de guardar. El cliente no puede asignar `rol`,
+`saldo`, `hash`, `id` ni fecha: registro fija `jugador`, 1.000 créditos y fecha del servidor.
+El correo se guarda sin espacios externos y en minúsculas, con índice único en MongoDB.
+
+Un login bien formado con correo inexistente o clave incorrecta responde siempre
+401 `{ "error": "Correo o contraseña incorrectos" }`. El mínimo de cuatro caracteres se aplica
+al registro; una clave incorrecta corta en login también responde 401.
+
+Registro y login devuelven el mismo contrato para permitir la futura sesión automática tras el alta:
+
+```json
+{
+  "token": "<JWT firmado>",
+  "usuario": {
+    "id": "<id de MongoDB como texto>",
+    "nombre": "Benjamin",
+    "correo": "benjamin@example.com",
+    "rol": "jugador",
+    "saldo": 1000,
+    "creado": "<fecha ISO 8601>"
+  }
+}
+```
+
+El hash bcrypt con costo 10 se guarda en MongoDB y nunca sale en una respuesta. Tampoco se
+devuelven clave, confirmación, `_id` ni `__v`. El JWT se firma con HS256, usa el ID del usuario
+en `sub`, incluye correo, fecha de emisión y vencimiento, y no contiene claves ni hashes.
+
+Para consultar datos se envía `Authorization: Bearer <token>`. El middleware verifica firma,
+algoritmo y vencimiento, deja `{ id, correo }` en `req.usuario` y permite continuar.
+Los demás routers de datos deben montarse con el mismo middleware en `app.js`, igual que usuarios;
+`/api/auth` queda público. `/api/salud` es un diagnóstico público, no una colección de datos de usuarios.
+No hay cierre de sesión ni renovación de tokens en el servidor en esta rama.
+
+### Comprobación manual de autenticación y persistencia
+
+Con MongoDB local activo y el `.env` configurado, ejecutar desde `backend/`:
+
+1. Arrancar la API con `npm start` y registrar una cuenta de desarrollo por `/api/auth/registro`.
+2. Guardar el ID recibido y comprobar `/api/usuarios/me` usando su token.
+3. Detener la API con Ctrl+C y volver a arrancarla con `npm start`.
+4. Hacer login con la misma cuenta y comprobar que conserva ID, saldo y fecha.
+
+Ejemplo de registro local (si el correo ya existe, responde 409):
+
+```bash
+curl -i http://localhost:8001/api/auth/registro \
+  -H 'Content-Type: application/json' \
+  -d '{"nombre":"Benjamin","correo":"benjamin@example.com","clave":"1234","confirmar":"1234"}'
+```
+
+La cuenta de prueba publicada para evaluación, la integración del frontend y la comprobación
+de estas rutas en EC2 quedan pendientes de las siguientes ramas; este ejemplo no crea una cuenta
+automáticamente al arrancar el servidor.

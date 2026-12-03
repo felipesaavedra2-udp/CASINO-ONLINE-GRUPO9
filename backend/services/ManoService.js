@@ -66,7 +66,7 @@ class ManoService {
   }
 
   async obtenerUsuario(usuarioId) {
-    const usuario = await this.usuarioRepo.obtenerPorId(usuarioId);
+    const usuario = await this.usuarioRepo.buscarPorId(usuarioId);
     if (!usuario) throw falla(404, 'El usuario no existe.');
     return usuario;
   }
