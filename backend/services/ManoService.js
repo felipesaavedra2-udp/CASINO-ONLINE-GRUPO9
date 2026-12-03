@@ -1,4 +1,4 @@
-﻿const { falla } = require('./errores');
+const { falla } = require('./errores');
 
 const VALORES = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 const PALOS = ['♠', '♥', '♦', '♣'];
@@ -58,7 +58,10 @@ class ManoService {
   }
 
   validarRevision(revision) {
-    if (typeof revision !== 'number' || !Number.isInteger(revision) || revision < 0) { throw falla(400, 'La revisión de la mano es obligatoria y debe ser un entero.'); } return revision;
+    if (typeof revision !== 'number' || !Number.isInteger(revision) || revision < 0) {
+      throw falla(400, 'La revisión de la mano es obligatoria y debe ser un entero.');
+    }
+    return revision;
   }
 
   async obtenerUsuario(usuarioId) {
@@ -117,10 +120,10 @@ class ManoService {
       throw falla(403, 'Solo los jugadores pueden apostar.');
     }
 
-    const valor = Number(monto);
-    if (monto === '' || monto === null || !Number.isSafeInteger(valor) || valor < 1) {
-      throw falla(400, 'El monto debe ser un entero de al menos 1 crédito.');
+    if (typeof monto !== 'number' || !Number.isSafeInteger(monto) || monto < 1) {
+      throw falla(400, 'El monto debe ser un número entero de al menos 1 crédito.');
     }
+    const valor = monto;
 
     const juego = await this.exigirBlackjackActivo();
 
@@ -242,33 +245,46 @@ class ManoService {
       resultado,
       neto,
     });
-       if (!terminada) throw falla(409, MENSAJE_REVISION);
+    if (!terminada) throw falla(409, MENSAJE_REVISION);
 
-    const saldo = Math.max(0, usuario.saldo + neto);
-    await this.usuarioRepo.editar(usuario.id, { saldo });
+    // Sin historial (pruebas aisladas) no hay saldo atómico compartido: se usa el repo de usuarios.
+    if (!this.partidaRepo) {
+      const saldo = Math.max(0, usuario.saldo + neto);
+      await this.usuarioRepo.editar(usuario.id, { saldo });
+      return this.presentar(terminada, saldo);
+    }
 
-    if (this.partidaRepo) {
-      const resultadoPartida =
-        resultado === 'Ganó' ? 'ganada' : resultado === 'Perdió' ? 'perdida' : 'empatada';
-      const ganancia = neto > 0 ? mano.monto + neto : neto === 0 ? mano.monto : 0;
+    // Mismo $inc atómico que usa la ruleta: nunca se pisa el saldo con un valor leído antes.
+    const saldoFinal = await this.partidaRepo.aplicarCambioSaldo(usuario.id, neto, 0);
+    if (saldoFinal === null) throw falla(404, 'El usuario no existe.');
 
+    try {
       await this.partidaRepo.crear({
         usuarioId: usuario.id,
         juego: 'blackjack',
-        apuesta: mano.monto,
-        ganancia,
-        resultado: resultadoPartida,
-        detalle: {
-          manoId: mano.id,
-          manoJugador: jugador,
-          manoCrupier: crupier,
-        },
+        montoApuesta: mano.monto,
+        gano: resultado === 'Ganó',
+        pagoTotal: neto > 0 ? mano.monto + neto : neto === 0 ? mano.monto : 0,
+        deltaSaldo: neto,
+        saldoResultante: saldoFinal,
+        manoId: mano.id,
+        detalle,
+        manoJugador: jugador,
+        manoCrupier: crupier,
       });
+    } catch (error) {
+      try {
+        await this.partidaRepo.revertirCambioSaldo(usuario.id, neto);
+      } catch (errRevert) {
+        console.error('CRÍTICO: no se pudo revertir saldo', { usuarioId: usuario.id, neto, errRevert });
+      }
+      throw falla(500, 'Error al registrar la partida; el saldo fue restaurado');
     }
 
-    return this.presentar(terminada, saldo);
+    return this.presentar(terminada, saldoFinal);
   }
 }
 
 module.exports = { ManoService };
+
 

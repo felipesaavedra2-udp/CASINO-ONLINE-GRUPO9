@@ -1,4 +1,4 @@
-﻿const express = require('express');
+const express = require('express');
 const logger = require('./middleware/logger');
 const { noEncontrado, manejadorErrores } = require('./middleware/manejadorErrores');
 const { estadoBD } = require('./config/db');
@@ -78,7 +78,7 @@ const manoRepo = new ManoRepository();
 const auth = new AuthService(usuariosRepo, { secreto: jwtSecret, expira: jwtExpira });
 const partidaService = new PartidaService(partidasRepo);
 const juegoService = new JuegoService(juegoRepo, manoRepo);
-const manoService = new ManoService(usuariosRepo, juegoRepo, manoRepo, null);
+const manoService = new ManoService(usuariosRepo, juegoRepo, manoRepo, partidasRepo);
 
 const app = crearApp({
   auth,
@@ -90,3 +90,4 @@ const app = crearApp({
 app.crearApp = crearApp;
 
 module.exports = app;
+
