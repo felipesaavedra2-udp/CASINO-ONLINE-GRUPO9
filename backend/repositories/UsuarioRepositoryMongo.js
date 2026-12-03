@@ -38,6 +38,17 @@ class UsuarioRepositoryMongo {
     }
     return usuarioPublico(documento);
   }
+
+  async editar(id, cambios) {
+    const documento = await Usuario.findByIdAndUpdate(id, cambios, {
+      new: true,
+      runValidators: true,
+    });
+    if (!documento) {
+      return null;
+    }
+    return usuarioPublico(documento);
+  }
 }
 
 module.exports = { UsuarioRepositoryMongo };
