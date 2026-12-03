@@ -177,13 +177,15 @@ class PartidaService {
         partida,
         saldo: saldoFinal,
       };
-    } catch (error) {
-      const netoAplicado = saldoFinal - (saldoResultante + monto);
-      if (netoAplicado !== 0) {
-        await this.partidaRepo.revertirCambioSaldo(usuarioId, netoAplicado);
-      }
-      throw falla(500, 'Error al registrar la partida; el saldo fue restaurado');
-    }
+   } catch (error) {
+  const netoAplicado = evaluacion.deltaSaldo;
+  try {
+    await this.partidaRepo.revertirCambioSaldo(usuarioId, netoAplicado);
+  } catch (errRevert) {
+    console.error('CRÍTICO: no se pudo revertir saldo', { usuarioId, netoAplicado, errRevert });
+  }
+  throw falla(500, 'Error al registrar la partida; el saldo fue restaurado');
+}
   }
 
   async historialUsuario(usuarioId) {
