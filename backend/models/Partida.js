@@ -1,4 +1,17 @@
-﻿const mongoose = require('mongoose');
+const mongoose = require('mongoose');
+
+// Estos campos solo tienen sentido en la ruleta; Blackjack guarda su propio detalle.
+function esRuleta() {
+  return this.juego === 'ruleta';
+}
+
+const cartaSchema = new mongoose.Schema(
+  {
+    valor: { type: String },
+    palo: { type: String },
+  },
+  { _id: false }
+);
 
 const partidaSchema = new mongoose.Schema({
   usuarioId: {
@@ -10,17 +23,17 @@ const partidaSchema = new mongoose.Schema({
   juego: {
     type: String,
     required: true,
-    enum: ['ruleta'],
+    enum: ['ruleta', 'blackjack'],
     default: 'ruleta',
   },
   tipoApuesta: {
     type: String,
-    required: true,
+    required: esRuleta,
     enum: ['numero', 'color', 'paridad', 'mitad'],
   },
   valorApostado: {
     type: mongoose.Schema.Types.Mixed,
-    required: true,
+    required: esRuleta,
   },
   montoApuesta: {
     type: Number,
@@ -33,13 +46,13 @@ const partidaSchema = new mongoose.Schema({
   },
   numeroGanador: {
     type: Number,
-    required: true,
+    required: esRuleta,
     min: 0,
     max: 36,
   },
   colorGanador: {
     type: String,
-    required: true,
+    required: esRuleta,
     enum: ['verde', 'rojo', 'negro'],
   },
   gano: {
@@ -48,7 +61,7 @@ const partidaSchema = new mongoose.Schema({
   },
   multiplicador: {
     type: Number,
-    required: true,
+    required: esRuleta,
     min: 0,
   },
   pagoTotal: {
@@ -65,6 +78,24 @@ const partidaSchema = new mongoose.Schema({
     required: true,
     min: 0,
   },
+  // Solo Blackjack: la mano que originó la partida y cómo terminó.
+  manoId: {
+    type: String,
+    trim: true,
+  },
+  detalle: {
+    type: String,
+    trim: true,
+    maxlength: 200,
+  },
+  manoJugador: {
+    type: [cartaSchema],
+    default: undefined,
+  },
+  manoCrupier: {
+    type: [cartaSchema],
+    default: undefined,
+  },
   creado: {
     type: Date,
     required: true,
@@ -72,8 +103,12 @@ const partidaSchema = new mongoose.Schema({
   },
 }, { collection: 'partidas' });
 
+function cartasPublicas(cartas) {
+  return cartas.map((carta) => ({ valor: carta.valor, palo: carta.palo }));
+}
+
 function partidaPublica(documento) {
-  return {
+  const partida = {
     id: documento.id,
     usuarioId: documento.usuarioId.toString(),
     juego: documento.juego,
@@ -89,6 +124,21 @@ function partidaPublica(documento) {
     saldoResultante: documento.saldoResultante,
     creado: documento.creado.toISOString(),
   };
+
+  if (documento.manoId) {
+    partida.manoId = documento.manoId;
+  }
+  if (documento.detalle) {
+    partida.detalle = documento.detalle;
+  }
+  if (documento.manoJugador && documento.manoJugador.length > 0) {
+    partida.manoJugador = cartasPublicas(documento.manoJugador);
+  }
+  if (documento.manoCrupier && documento.manoCrupier.length > 0) {
+    partida.manoCrupier = cartasPublicas(documento.manoCrupier);
+  }
+
+  return partida;
 }
 
 module.exports = { Partida: mongoose.model('Partida', partidaSchema), partidaPublica };
