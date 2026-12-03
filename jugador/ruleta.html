@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="UTF-8">
@@ -55,6 +55,7 @@
               <select id="tipo-apuesta" name="tipo-apuesta" x-model="borrador.tipo">
                 <option value="numero">Número exacto (paga 35 a 1)</option>
                 <option value="color">Color (paga 1 a 1)</option>
+                <option value="paridad">Par / Impar (paga 1 a 1)</option>
                 <option value="rango">Rango (paga 1 a 1)</option>
               </select>
             </div>
@@ -71,6 +72,15 @@
                 <option value="">Elige un color</option>
                 <option value="rojo">Rojo</option>
                 <option value="negro">Negro</option>
+              </select>
+            </div>
+
+            <div class="campo" x-show="esParidad" x-cloak>
+              <label for="valor-paridad">Paridad</label>
+              <select id="valor-paridad" name="valor-paridad" :required="esParidad" :disabled="!esParidad" x-model="borrador.valor">
+                <option value="">Elige par o impar</option>
+                <option value="par">Par</option>
+                <option value="impar">Impar</option>
               </select>
             </div>
 

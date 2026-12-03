@@ -1,6 +1,4 @@
-
-
-export function crearFormRuleta() {
+﻿export function crearFormRuleta() {
   return {
     borrador: { tipo: 'numero', valor: '', monto: '' },
 
@@ -16,6 +14,10 @@ export function crearFormRuleta() {
 
     get esColor() {
       return this.borrador.tipo === 'color';
+    },
+
+    get esParidad() {
+      return this.borrador.tipo === 'paridad';
     },
 
     get esRango() {
