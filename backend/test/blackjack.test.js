@@ -725,5 +725,7 @@ describe('API /api/manos (blackjack)', () => {
     });
     assert.equal(falloCritico.status, 500);
     assert.match(falloCritico.datos.error, /no se pudo restaurar el saldo/);
-    assert.equal(partidaRepo.items.length, 1);
+        assert.equal(partidaRepo.items.length, 1);
   });
+});
+

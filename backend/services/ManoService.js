@@ -233,7 +233,7 @@ class ManoService {
     return { resultado, neto, detalle: `Jugador ${pj} - Crupier ${pc}` };
   }
 
-  async finalizar(mano, usuario, revisionEsperada, cambios = {}) {
+    async finalizar(mano, usuario, revisionEsperada, cambios = {}) {
     const jugador = cambios.jugador ?? mano.jugador;
     const crupier = cambios.crupier ?? mano.crupier;
     const { resultado, neto, detalle } = this.liquidar(jugador, crupier, mano.monto);
@@ -249,14 +249,22 @@ class ManoService {
 
     // Sin historial (pruebas aisladas) no hay saldo atómico compartido: se usa el repo de usuarios.
     if (!this.partidaRepo) {
+      if (neto < 0 && usuario.saldo < -neto) {
+        await this.manoRepo.reabrir(mano.id);
+        throw falla(409, 'Saldo insuficiente para liquidar la pérdida.');
+      }
       const saldo = Math.max(0, usuario.saldo + neto);
       await this.usuarioRepo.editar(usuario.id, { saldo });
       return this.presentar(terminada, saldo);
     }
 
-    // Mismo $inc atómico que usa la ruleta: nunca se pisa el saldo con un valor leído antes.
-    const saldoFinal = await this.partidaRepo.aplicarCambioSaldo(usuario.id, neto, 0);
-    if (saldoFinal === null) throw falla(404, 'El usuario no existe.');
+    // Mismo $inc atómico que usa la ruleta: si es pérdida, exige saldo >= -neto para nunca quedar negativo.
+    const montoRequerido = neto < 0 ? -neto : 0;
+    const saldoFinal = await this.partidaRepo.aplicarCambioSaldo(usuario.id, neto, montoRequerido);
+    if (saldoFinal === null) {
+      await this.manoRepo.reabrir(mano.id);
+      throw falla(409, 'Saldo insuficiente para liquidar la partida o usuario no encontrado.');
+    }
 
     try {
       await this.partidaRepo.crear({
@@ -273,18 +281,27 @@ class ManoService {
         manoCrupier: crupier,
       });
     } catch (error) {
+      let revertido = false;
       try {
-        await this.partidaRepo.revertirCambioSaldo(usuario.id, neto);
+        revertido = Boolean(await this.partidaRepo.revertirCambioSaldo(usuario.id, neto));
       } catch (errRevert) {
         console.error('CRÍTICO: no se pudo revertir saldo', { usuarioId: usuario.id, neto, errRevert });
       }
-      throw falla(500, 'Error al registrar la partida; el saldo fue restaurado');
+
+      try {
+        await this.manoRepo.reabrir(mano.id);
+      } catch (errReabrir) {
+        console.error('CRÍTICO: no se pudo reabrir la mano tras fallo de historial', { manoId: mano.id, errReabrir });
+      }
+
+      if (!revertido) {
+        throw falla(500, 'Error al registrar la partida y no se pudo restaurar el saldo.');
+      }
+      throw falla(500, 'Error al registrar la partida; el saldo fue restaurado y la mano sigue abierta.');
     }
 
-    return this.presentar(terminada, saldoFinal);
+       return this.presentar(terminada, saldoFinal);
   }
 }
 
 module.exports = { ManoService };
-
-
