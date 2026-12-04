@@ -1,9 +1,7 @@
 import { registrarPWA } from './pwa.js';
-import { LocalStorageRepository } from './repositorio/LocalStorageRepository.js';
-import { UsuarioService } from './servicios/UsuarioService.js';
-import { JuegoService } from './servicios/JuegoService.js';
+import { CasinoApiRepository } from './repositorio/CasinoApiRepository.js';
+import { UsuarioApiService, JuegoApiService, PartidaApiService } from './servicios/ServiciosApi.js';
 import { ReporteService } from './servicios/ReporteService.js';
-import { PartidaService } from './servicios/PartidaService.js';
 import {
   crearRuletaController,
   crearBlackjackController,
@@ -27,11 +25,11 @@ import { crearAvisoConexion } from './componentes/avisoConexion.js';
 import { inicializarJuegos } from './inicializarJuegos.js';
 import { formatearCreditos, formatearFecha } from './formato.js';
 
-const repo = new LocalStorageRepository();
-const usuarios = new UsuarioService(repo);
-const juegos = new JuegoService(repo);
+const repo = new CasinoApiRepository();
+const usuarios = new UsuarioApiService(repo);
+const juegos = new JuegoApiService(repo);
 const reportes = new ReporteService(repo, usuarios, juegos);
-const partidas = new PartidaService(repo, usuarios, juegos);
+const partidas = new PartidaApiService(repo, usuarios, juegos);
 let componentesRegistrados = false;
 
 function registrarComponentes() {

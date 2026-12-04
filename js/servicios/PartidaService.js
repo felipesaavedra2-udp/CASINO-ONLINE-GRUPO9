@@ -66,11 +66,17 @@ export class PartidaService {
   }
 
   async listar() {
+    if (this.repo?.esRemoto) {
+      return this.repo.listar(COLECCION);
+    }
     const partidas = await this.repo.listar(COLECCION);
     return partidas.sort((a, b) => b.fecha.localeCompare(a.fecha));
   }
 
   async listarPorUsuario(usuarioId) {
+    if (this.repo?.esRemoto) {
+      return this.repo.listar(COLECCION);
+    }
     const partidas = await this.listar();
     return partidas.filter(p => p.usuarioId === usuarioId);
   }
@@ -85,6 +91,9 @@ export class PartidaService {
   }
 
   async saldoDe(usuarioId) {
+    if (this.repo?.esRemoto) {
+      return this.repo.obtenerSaldo();
+    }
     const usuario = await this.usuarios.obtener(usuarioId);
     const manos = await this.repo.listar('manosBlackjack');
     const reservado = manos.filter(m => m.usuarioId === usuarioId && m.estado === 'jugando')
@@ -102,6 +111,9 @@ export class PartidaService {
     if (!RESULTADOS.includes(datos.resultado)) throw new Error('El resultado debe ser Ganó, Perdió o Empate.');
     const neto = Number(datos.neto);
     if (!Number.isInteger(neto)) throw new Error('El neto debe ser un número entero.');
+    if (this.repo?.esRemoto) {
+      return this.repo.editar(COLECCION, { ...datos, neto });
+    }
     return this.operar(estado => {
       const partida = estado.partidas.find(p => p.id === datos.id);
       if (!partida) throw new Error('La partida ya no existe.');
@@ -112,6 +124,9 @@ export class PartidaService {
   }
 
   async eliminar(id) {
+    if (this.repo?.esRemoto) {
+      return this.repo.eliminar(COLECCION, id);
+    }
     return this.operar(estado => {
       const partida = estado.partidas.find(p => p.id === id);
       if (!partida) throw new Error('La partida ya no existe.');
@@ -121,6 +136,9 @@ export class PartidaService {
   }
 
   async buscar(id) {
+    if (this.repo?.esRemoto) {
+      return this.repo.buscar(COLECCION, id);
+    }
     const partidas = await this.repo.listar(COLECCION);
     const partida = partidas.find(p => p.id === id);
     if (!partida) throw new Error('La partida ya no existe.');
@@ -180,8 +198,10 @@ export class PartidaService {
       if (valor === '' || !Number.isInteger(n) || n < 0 || n > 36) throw new Error('El número debe estar entre 0 y 36.');
     } else if (tipo === 'color') {
       if (!['rojo', 'negro'].includes(valor)) throw new Error('Elige rojo o negro.');
-    } else if (tipo === 'rango') {
-      if (!['1-18', '19-36'].includes(valor)) throw new Error('Elige el rango 1-18 o 19-36.');
+    } else if (tipo === 'paridad') {
+      if (!['par', 'impar'].includes(valor)) throw new Error('Elige par o impar.');
+    } else if (tipo === 'rango' || tipo === 'mitad') {
+      if (!['1-18', '19-36', 'bajo', 'alto'].includes(valor)) throw new Error('Elige el rango 1-18 o 19-36.');
     } else {
       throw new Error('Tipo de apuesta no válido.');
     }
@@ -191,7 +211,8 @@ export class PartidaService {
     if (tipo === 'numero') return Number(valor) === numero;
     if (tipo === 'color') return color === valor;
     if (numero === 0) return false;
-    return valor === '1-18' ? numero <= 18 : numero >= 19;
+    if (tipo === 'paridad') return valor === 'par' ? numero % 2 === 0 : numero % 2 !== 0;
+    return (valor === '1-18' || valor === 'bajo') ? numero <= 18 : numero >= 19;
   }
 
   async girarRuleta(usuarioId, apuesta) {
@@ -199,8 +220,16 @@ export class PartidaService {
     const tipo = apuesta.tipo;
     const valor = String(apuesta.valor ?? '').trim().toLowerCase();
     this.validarApuestaRuleta(tipo, valor);
-    const { usuario, monto } = await this.validarMonto(usuarioId, apuesta.monto);
 
+    if (this.repo?.esRemoto) {
+      const monto = Number(apuesta.monto);
+      if (!Number.isSafeInteger(monto) || monto < 1) {
+        throw new Error('El monto debe ser un entero de al menos 1 crédito.');
+      }
+      return this.repo.jugarRuleta({ tipo, valor, monto });
+    }
+
+    const { usuario, monto } = await this.validarMonto(usuarioId, apuesta.monto);
     const numero = Math.floor(this.azar() * 37);
     const color = this.colorDe(numero);
     const gano = this.ganaApuesta(tipo, valor, numero, color);
