@@ -75,6 +75,7 @@ function normalizarPartidaRemota(p) {
   return {
     id: p.id,
     usuarioId: p.usuarioId,
+    usuario: p.usuario ?? p.nombreUsuario ?? p.jugador?.nombre ?? 'Jugador',
     juego,
     monto: Number(p.montoApuesta ?? p.monto ?? 0),
     resultado,
@@ -97,7 +98,9 @@ export class ApiRepository extends Repository {
   async peticion(ruta, opciones = {}) {
     const token = obtenerToken();
     if (!token) {
-      throw new Error('No hay una sesión activa. Inicia sesión para continuar.');
+      const err = new Error('No hay una sesión activa. Inicia sesión para continuar.');
+      err.status = 401;
+      throw err;
     }
 
     const base = this.baseUrl ? this.baseUrl.replace(/\/+$/, '') : obtenerBaseApi();
@@ -113,7 +116,9 @@ export class ApiRepository extends Repository {
     const datos = await respuesta.json().catch(() => ({}));
     if (respuesta.status === 401) {
       limpiarToken();
-      throw new Error(datos.error || datos.mensaje || 'Tu sesión expiró. Inicia sesión nuevamente.');
+      const err = new Error(datos.error || datos.mensaje || 'Tu sesión expiró. Inicia sesión nuevamente.');
+      err.status = 401;
+      throw err;
     }
     if (!respuesta.ok) {
       throw new Error(datos.error || datos.mensaje || `Error del servidor (${respuesta.status})`);

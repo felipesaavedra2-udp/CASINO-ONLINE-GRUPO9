@@ -12,17 +12,6 @@ export class PartidaService {
     this.azar = azar;
   }
 
-  async sincronizarSaldoLocal(usuarioId, saldo) {
-    try {
-      const usuarios = await this.repo.listar('usuarios');
-      if (usuarios.some(u => u.id === usuarioId)) {
-        await this.repo.editar('usuarios', { id: usuarioId, saldo });
-      }
-    } catch {
-      // Si el usuario solo existe en backend, ignoramos sincronización local
-    }
-  }
-
   async operar(accion) {
     await this.usuarios.asegurar();
     await this.juegos.asegurar();
@@ -103,9 +92,7 @@ export class PartidaService {
 
   async saldoDe(usuarioId) {
     if (this.repo?.esRemoto) {
-      const saldo = await this.repo.obtenerSaldo();
-      await this.sincronizarSaldoLocal(usuarioId, saldo);
-      return saldo;
+      return this.repo.obtenerSaldo();
     }
     const usuario = await this.usuarios.obtener(usuarioId);
     const manos = await this.repo.listar('manosBlackjack');
@@ -124,6 +111,9 @@ export class PartidaService {
     if (!RESULTADOS.includes(datos.resultado)) throw new Error('El resultado debe ser Ganó, Perdió o Empate.');
     const neto = Number(datos.neto);
     if (!Number.isInteger(neto)) throw new Error('El neto debe ser un número entero.');
+    if (this.repo?.esRemoto) {
+      return this.repo.editar(COLECCION, { ...datos, neto });
+    }
     return this.operar(estado => {
       const partida = estado.partidas.find(p => p.id === datos.id);
       if (!partida) throw new Error('La partida ya no existe.');
@@ -134,6 +124,9 @@ export class PartidaService {
   }
 
   async eliminar(id) {
+    if (this.repo?.esRemoto) {
+      return this.repo.eliminar(COLECCION, id);
+    }
     return this.operar(estado => {
       const partida = estado.partidas.find(p => p.id === id);
       if (!partida) throw new Error('La partida ya no existe.');
@@ -233,9 +226,7 @@ export class PartidaService {
       if (!Number.isSafeInteger(monto) || monto < 1) {
         throw new Error('El monto debe ser un entero de al menos 1 crédito.');
       }
-      const resultado = await this.repo.jugarRuleta({ tipo, valor, monto });
-      await this.sincronizarSaldoLocal(usuarioId, resultado.saldo);
-      return resultado;
+      return this.repo.jugarRuleta({ tipo, valor, monto });
     }
 
     const { usuario, monto } = await this.validarMonto(usuarioId, apuesta.monto);
