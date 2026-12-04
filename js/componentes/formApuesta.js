@@ -1,5 +1,3 @@
-
-
 export function crearFormRuleta() {
   return {
     borrador: { tipo: 'numero', valor: '', monto: '' },
