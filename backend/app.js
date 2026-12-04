@@ -79,6 +79,7 @@ const manoRepo = new ManoRepository();
 
 const auth = new AuthService(usuariosRepo, { secreto: jwtSecret, expira: jwtExpira });
 const partidaService = new PartidaService(partidasRepo);
+
 const juegoService = new JuegoService(juegoRepo, manoRepo);
 const manoService = new ManoService(usuariosRepo, juegoRepo, manoRepo, partidasRepo);
 

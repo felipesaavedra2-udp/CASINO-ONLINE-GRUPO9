@@ -236,7 +236,7 @@ function crearEscenario(cartas = []) {
   const manoRepo = new ManoRepositoryMemoria();
 
   const auth = new AuthService(usuarioRepo, { secreto: SECRETO, expira: '1h' });
-  const partidaService = new PartidaService(partidaRepo);
+  const partidaService = new PartidaService(partidaRepo, manoRepo);
   const juegoService = new JuegoService(juegoRepo, manoRepo);
   const manoService = new ManoService(usuarioRepo, juegoRepo, manoRepo, partidaRepo, azarDe(cartas));
 
@@ -728,6 +728,39 @@ describe('API /api/manos (blackjack)', () => {
     assert.equal(falloCritico.datos.error, 'Error interno del servidor');
 
         assert.equal(partidaRepo.items.length, 1);
+  it('impide apostar en ruleta usando créditos reservados en una mano abierta de blackjack', async () => {
+  const { app, usuarioRepo, partidaRepo } = crearEscenario(['10', '7', '10', '9']);
+  const { token } = await registrarYEntrar(app, 'Ana', 'ana@test.cl');
+
+  // Abre mano de Blackjack por 400 (quedan 600 disponibles de 1000).
+  const reparto = await peticion(app, 'POST', '/api/manos', { token, cuerpo: { monto: 400 } });
+  assert.equal(reparto.status, 201);
+  assert.equal(reparto.datos.saldo, 600);
+
+  // Intentar apostar 700 en ruleta usando parte de los 400 reservados se rechaza con 409.
+  const ruletaExcesiva = await peticion(app, 'POST', '/api/partidas/ruleta', {
+    token,
+    cuerpo: { tipoApuesta: 'color', valorApostado: 'rojo', apuesta: 700 },
   });
+  assert.equal(ruletaExcesiva.status, 409);
+  assert.equal(usuarioRepo.items[0].saldo, 1000);
+  assert.equal(partidaRepo.items.length, 0);
+
+  // Apostar 500 (dentro de los 600 disponibles) sí funciona y al cerrar la mano todo cuadra.
+  const ruletaValida = await peticion(app, 'POST', '/api/partidas/ruleta', {
+    token,
+    cuerpo: { tipoApuesta: 'color', valorApostado: 'rojo', apuesta: 500 },
+  });
+  assert.equal(ruletaValida.status, 201);
+  const saldoTrasRuleta = ruletaValida.datos.saldo;
+
+  const cierre = await peticion(app, 'PATCH', `/api/manos/${reparto.datos.id}`, {
+    token,
+    cuerpo: { estado: 'plantada', revision: 0 },
+  });
+  assert.equal(cierre.status, 200);
+  assert.equal(cierre.datos.saldo, saldoTrasRuleta - 400);
+  assert.equal(partidaRepo.items.length, 2);
+});
 });
 

@@ -109,9 +109,11 @@ function evaluarResultado(tipo, valorNormalizado, numeroGanador, monto) {
 }
 
 class PartidaService {
-  constructor(partidaRepo) {
+  constructor(partidaRepo, manoRepo = null) {
     this.partidaRepo = partidaRepo;
+    this.manoRepo = manoRepo;
   }
+
 
   validarIdUsuario(usuarioId) {
     if (typeof usuarioId !== 'string' || !ID.test(usuarioId)) {
@@ -137,11 +139,17 @@ class PartidaService {
       cuerpo.apuesta
     );
 
-    const monto = cuerpo.apuesta;
-    const saldoResultante = await this.partidaRepo.aplicarCambioSaldo(usuarioId, -monto, monto);
+        const monto = cuerpo.apuesta;
+    const reservado = this.manoRepo ? await this.manoRepo.sumarReservadoUsuario(usuarioId) : 0;
+    const saldoResultante = await this.partidaRepo.aplicarCambioSaldo(
+      usuarioId,
+      -monto,
+      monto + reservado
+    );
     if (saldoResultante === null) {
       throw falla(409, 'Saldo insuficiente o usuario no encontrado');
     }
+
 
     const numeroGanador = sortearNumeroRuleta();
     const evaluacion = evaluarResultado(tipo, valorNormalizado, numeroGanador, monto);
