@@ -10,6 +10,7 @@ const { PartidaRepositoryMongo } = require('./repositories/PartidaRepositoryMong
 const { JuegoRepository } = require('./repositories/JuegoRepository');
 const { ManoRepository } = require('./repositories/ManoRepository');
 const { AuthService } = require('./services/AuthService');
+const { UsuarioService } = require('./services/UsuarioService');
 const { PartidaService } = require('./services/PartidaService');
 const { JuegoService } = require('./services/JuegoService');
 const { ManoService } = require('./services/ManoService');
@@ -26,6 +27,7 @@ function crearApp({
   juegoService,
   manoService,
   usuariosRepo,
+  usuarioService = new UsuarioService(usuariosRepo ?? auth?.repo),
   obtenerEstadoBD = estadoBD,
   usarLogger = true,
 } = {}) {
@@ -41,7 +43,7 @@ function crearApp({
   const exigirToken = crearExigirToken(auth);
 
   app.use('/api/auth', crearRouterAuth(auth));
-  app.use('/api/usuarios', exigirToken, crearRouterUsuarios(auth));
+  app.use('/api/usuarios', exigirToken, crearRouterUsuarios(usuarioService));
   app.use('/api/partidas', exigirToken, crearRouterPartidas(partidaService));
 
   // Rutas de blackjack (solo se montan si se pasan sus servicios)

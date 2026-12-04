@@ -245,25 +245,34 @@ curl -i http://localhost:8001/api/salud        # 200 {"estado":"ok","baseDatos":
 curl -i http://localhost:8001/api/no-existe    # 404 {"error":"No existe GET /api/no-existe"}
 ```
 
-### Autenticación y perfil — API de la Entrega 3
+### Autenticación y usuarios — API de la Entrega 3
 
 La API usa `ruta → servicio → repositorio → modelo`. `app.js` construye el repositorio Mongo,
-lo inyecta en `AuthService` y entrega el servicio a los routers y al middleware JWT.
-El contrato asíncrono del repositorio de autenticación es `agregar(datos)`,
-`buscarConHash(correo)` y `buscarPorId(id)`. El servicio no importa modelos ni recibe `req/res`.
-Las operaciones de administración se completarán en la rama de CRUD de usuarios.
+lo inyecta en `AuthService` y `UsuarioService`, y entrega los servicios a los routers y al
+middleware JWT según corresponda. Los servicios usan el contrato asíncrono del repositorio.
 
-| Método | Ruta | Cuerpo JSON | Éxito | Errores esperados | Token |
+| Método | Ruta | Cuerpo JSON | Éxito | Errores esperados | Acceso |
 |---|---|---|---|---|---|
-| GET | `/api/salud` | Ninguno | 200 `{ estado, baseDatos }` | 500 interno | No |
-| POST | `/api/auth/registro` | `{ nombre, correo, clave, confirmar }` | 201 `{ token, usuario }`, `Location: /api/usuarios/<id>` | 400 entrada inválida, 409 correo duplicado, 500 interno | No |
-| POST | `/api/auth/login` | `{ correo, clave }` | 200 `{ token, usuario }` | 400 entrada inválida, 401 credenciales incorrectas, 500 interno | No |
-| GET | `/api/usuarios/me` | Ninguno | 200 usuario propio | 401 token ausente/inválido/vencido, 404 cuenta inexistente, 500 interno | Sí |
-| GET | `/api/usuarios/:id` | Ninguno | 200 usuario propio | 400 ID mal formado, 401 token ausente/inválido/vencido, 403 usuario ajeno, 404 inexistente, 500 interno | Sí |
+| GET | `/api/salud` | Ninguno | 200 `{ estado, baseDatos }` | 500 interno | Público |
+| POST | `/api/auth/registro` | `{ nombre, correo, clave, confirmar }` | 201 `{ token, usuario }`, `Location: /api/usuarios/<id>` | 400 entrada inválida, 409 correo duplicado | Público |
+| POST | `/api/auth/login` | `{ correo, clave }` | 200 `{ token, usuario }` | 400 entrada inválida, 401 credenciales incorrectas | Público |
+| GET | `/api/usuarios/me` | Ninguno | 200 perfil propio | 404 cuenta inexistente | Perfil propio |
+| GET | `/api/usuarios` | Ninguno | 200 lista de usuarios | 403 sin permiso | Admin |
+| GET | `/api/usuarios/:id` | Ninguno | 200 usuario | 400 ID inválido, 403 usuario ajeno, 404 cuenta inexistente | Dueño o admin |
+| POST | `/api/usuarios` | `{ nombre, correo, clave, rol, saldo }` | 201 usuario, `Location: /api/usuarios/<id>` | 400 entrada inválida, 403 sin permiso, 409 correo duplicado | Admin |
+| PUT | `/api/usuarios/:id` | `{ nombre, correo, rol, saldo }`, con `clave` opcional | 200 usuario editado | 400 entrada o ID inválido, 403 sin permiso, 404 cuenta inexistente, 409 conflicto | Admin |
+| PATCH | `/api/usuarios/:id` | Uno o más de `nombre`, `correo`, `rol`, `saldo`, `clave` | 200 usuario editado | 400 entrada o ID inválido, 403 sin permiso, 404 cuenta inexistente, 409 conflicto | Admin |
+| DELETE | `/api/usuarios/:id` | Ninguno | 204 sin cuerpo | 400 ID inválido, 403 sin permiso, 404 cuenta inexistente, 409 conflicto | Admin |
 
-Todas las respuestas son JSON. Los errores tienen la forma `{ "error": "mensaje" }`.
+Las respuestas con cuerpo son JSON. Los errores tienen la forma `{ "error": "mensaje" }`.
 Una ruta inexistente responde 404 y un JSON mal formado responde 400 con esa misma forma.
-Los 401 incluyen `WWW-Authenticate: Bearer` y los 500 no entregan detalles internos.
+Las rutas protegidas devuelven 401 cuando el token falta, es inválido o ha vencido, con
+`WWW-Authenticate: Bearer`. Los errores internos devuelven 500 sin detalles.
+
+El CRUD acepta los roles `jugador` y `admin` y requiere un saldo entero no negativo.
+`PUT` exige todos los campos editables del perfil. `PATCH` conserva los campos omitidos.
+En ambos, omitir la clave o enviarla como cadena vacía conserva la contraseña. La API responde
+409 al intentar eliminar la cuenta propia o dejar la aplicación sin administradores.
 
 Registro exige un nombre de 2 a 40 caracteres después de quitar espacios de los extremos,
 correo válido y clave de al menos 4 caracteres, no completamente en blanco. La clave se conserva
@@ -323,3 +332,10 @@ curl -i http://localhost:8001/api/auth/registro \
 La cuenta de prueba publicada para evaluación, la integración del frontend y la comprobación
 de estas rutas en EC2 quedan pendientes de las siguientes ramas; este ejemplo no crea una cuenta
 automáticamente al arrancar el servidor.
+
+Para probar las operaciones administrativas en una base de desarrollo, registra una segunda
+cuenta por la API y asigna el rol `admin` a esa cuenta en MongoDB. Vuelve a iniciar sesión con
+ella y usa su token para listar, consultar, crear, reemplazar, editar y eliminar una cuenta
+de prueba. Comprueba que el token de la primera cuenta permite consultar su perfil y recibe
+403 en las operaciones administrativas. Tras reiniciar la API, verifica que se conserva
+una edición y que una cuenta eliminada sigue devolviendo 404.

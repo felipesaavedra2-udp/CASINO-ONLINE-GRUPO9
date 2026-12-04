@@ -13,6 +13,11 @@ function usuarioPublico(documento) {
 }
 
 class UsuarioRepositoryMongo {
+  async listar() {
+    const documentos = await Usuario.find();
+    return documentos.map(usuarioPublico);
+  }
+
   async agregar(datos) {
     // Esperar el índice único antes de aceptar el primer registro.
     await Usuario.init();
@@ -48,6 +53,15 @@ class UsuarioRepositoryMongo {
       return null;
     }
     return usuarioPublico(documento);
+  }
+
+  async contarAdmins() {
+    return Usuario.countDocuments({ rol: 'admin' });
+  }
+
+  async eliminar(id) {
+    const resultado = await Usuario.deleteOne({ _id: id });
+    return resultado.deletedCount === 1;
   }
 }
 
