@@ -763,3 +763,4 @@ describe('API /api/manos (blackjack)', () => {
     assert.equal(partidaRepo.items.length, 2);
   });
 });
+});
