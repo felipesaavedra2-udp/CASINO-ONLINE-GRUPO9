@@ -21,8 +21,9 @@ CIT2308 — Desarrollo Web y Móvil · UDP 2026-2 · Entrega 2 (frontend dinámi
 - Herramientas de administración para juegos, usuarios, saldos y partidas.
 - Interfaz adaptable, aviso de conexión y recursos para instalación como aplicación web.
 
-Los datos se guardan en el navegador; no se utiliza una base de datos central ni un servidor de
-aplicación. Cada navegador y origen mantiene sus propios datos.
+El frontend de la Entrega 2 todavía guarda sus datos en el navegador. La API de la Entrega 3
+implementa registro, login y consulta del perfil con MongoDB; su integración con la interfaz está
+pendiente. Las cuentas locales del frontend no son cuentas de la API.
 
 ## Tecnologías
 
@@ -186,3 +187,155 @@ Ramas `feature/*` integradas a `develop` mediante pull request. Sin commits dire
 El diseño "responsive" del dashboard y de las mesas de juego está pensado principalmente para pantallas de escritorio. En celulares con pantallas muy pequeñas podría requerir algo de "scroll" o ajustes visuales.
 
 Como los datos actualmente viven en el "localStorage" del navegador, las cuentas y el saldo volverán a su estado inicial si se prueba la aplicación usando el modo incógnito.
+
+
+## Instalación y ejecución de la API
+
+Requisitos: Node.js 22 y MongoDB 8 corriendo en `127.0.0.1:27017`.
+
+```bash
+git clone https://github.com/felipesaavedra2-udp/CASINO-ONLINE-GRUPO9.git
+cd CASINO-ONLINE-GRUPO9/backend
+npm ci
+cp .env.example .env     # completar JWT_SECRET con un secreto largo
+```
+
+Variables de entorno (`backend/.env.example` trae solo nombres y valores de ejemplo):
+
+| Variable | Para qué sirve | Ejemplo |
+|---|---|---|
+| `PORT` | Puerto de la API (por defecto 8001) | `8001` |
+| `MONGODB_URI` | Conexión a MongoDB (obligatoria) | `mongodb://127.0.0.1:27017/casino` |
+| `JWT_SECRET` | Secreto para firmar los tokens (obligatoria) | `cambia-esto-por-un-secreto-largo` |
+| `JWT_EXPIRA` | Duración del token | `1h` |
+
+Si falta `MONGODB_URI` o `JWT_SECRET`, el servidor se detiene al arrancar y dice cuál falta.
+`JWT_EXPIRA` admite un entero positivo y una unidad (`s`, `m`, `h`, `d`, `w`, `y`), como `30m`
+o `1h`. Sin unidad o con una duración inválida, la app también se detiene antes de escuchar.
+
+### Desarrollo local
+
+```bash
+cd backend
+npm start                # node --env-file-if-exists=.env server.js
+npm run dev              # node --watch --env-file=.env server.js
+```
+
+### Producción (EC2 con systemd)
+
+El repositorio vive en `/home/ubuntu/CASINO-ONLINE-GRUPO9` (carpeta `backend/`), mientras que
+nginx sirve el frontend desde `/var/www/casino-nueva-version` (configurado en
+`/etc/nginx/sites-enabled/udp-grand-casino`) y reenvía `/api/` al puerto `8001` (ver
+`backend/deploy/nginx-casino.conf`):
+
+```bash
+sudo cp backend/deploy/api.service /etc/systemd/system/api.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now api
+systemctl status api
+journalctl -u api -f
+```
+
+El servicio se reinicia solo si se cae (`Restart=always`).
+
+### Probar que la API responde
+
+```bash
+curl -i http://localhost:8001/api/salud        # 200 {"estado":"ok","baseDatos":"conectada"}
+curl -i http://localhost:8001/api/no-existe    # 404 {"error":"No existe GET /api/no-existe"}
+```
+
+### Autenticación y usuarios — API de la Entrega 3
+
+La API usa `ruta → servicio → repositorio → modelo`. `app.js` construye el repositorio Mongo,
+lo inyecta en `AuthService` y `UsuarioService`, y entrega los servicios a los routers y al
+middleware JWT según corresponda. Los servicios usan el contrato asíncrono del repositorio.
+
+| Método | Ruta | Cuerpo JSON | Éxito | Errores esperados | Acceso |
+|---|---|---|---|---|---|
+| GET | `/api/salud` | Ninguno | 200 `{ estado, baseDatos }` | 500 interno | Público |
+| POST | `/api/auth/registro` | `{ nombre, correo, clave, confirmar }` | 201 `{ token, usuario }`, `Location: /api/usuarios/<id>` | 400 entrada inválida, 409 correo duplicado | Público |
+| POST | `/api/auth/login` | `{ correo, clave }` | 200 `{ token, usuario }` | 400 entrada inválida, 401 credenciales incorrectas | Público |
+| GET | `/api/usuarios/me` | Ninguno | 200 perfil propio | 404 cuenta inexistente | Perfil propio |
+| GET | `/api/usuarios` | Ninguno | 200 lista de usuarios | 403 sin permiso | Admin |
+| GET | `/api/usuarios/:id` | Ninguno | 200 usuario | 400 ID inválido, 403 usuario ajeno, 404 cuenta inexistente | Dueño o admin |
+| POST | `/api/usuarios` | `{ nombre, correo, clave, rol, saldo }` | 201 usuario, `Location: /api/usuarios/<id>` | 400 entrada inválida, 403 sin permiso, 409 correo duplicado | Admin |
+| PUT | `/api/usuarios/:id` | `{ nombre, correo, rol, saldo }`, con `clave` opcional | 200 usuario editado | 400 entrada o ID inválido, 403 sin permiso, 404 cuenta inexistente, 409 conflicto | Admin |
+| PATCH | `/api/usuarios/:id` | Uno o más de `nombre`, `correo`, `rol`, `saldo`, `clave` | 200 usuario editado | 400 entrada o ID inválido, 403 sin permiso, 404 cuenta inexistente, 409 conflicto | Admin |
+| DELETE | `/api/usuarios/:id` | Ninguno | 204 sin cuerpo | 400 ID inválido, 403 sin permiso, 404 cuenta inexistente, 409 conflicto | Admin |
+
+Las respuestas con cuerpo son JSON. Los errores tienen la forma `{ "error": "mensaje" }`.
+Una ruta inexistente responde 404 y un JSON mal formado responde 400 con esa misma forma.
+Las rutas protegidas devuelven 401 cuando el token falta, es inválido o ha vencido, con
+`WWW-Authenticate: Bearer`. Los errores internos devuelven 500 sin detalles.
+
+El CRUD acepta los roles `jugador` y `admin` y requiere un saldo entero no negativo.
+`PUT` exige todos los campos editables del perfil. `PATCH` conserva los campos omitidos.
+En ambos, omitir la clave o enviarla como cadena vacía conserva la contraseña. La API responde
+409 al intentar eliminar la cuenta propia o dejar la aplicación sin administradores.
+
+Registro exige un nombre de 2 a 40 caracteres después de quitar espacios de los extremos,
+correo válido y clave de al menos 4 caracteres, no completamente en blanco. La clave se conserva
+tal como se escribió, sin recortarla. Se rechazan claves de más de 72 bytes UTF-8 para evitar el
+truncamiento de bcrypt. `confirmar` debe coincidir con `clave`. Cuerpos vacíos, tipos inválidos y
+campos adicionales se rechazan con 400 antes de guardar. El cliente no puede asignar `rol`,
+`saldo`, `hash`, `id` ni fecha: registro fija `jugador`, 1.000 créditos y fecha del servidor.
+El correo se guarda sin espacios externos y en minúsculas, con índice único en MongoDB.
+
+Un login bien formado con correo inexistente o clave incorrecta responde siempre
+401 `{ "error": "Correo o contraseña incorrectos" }`. El mínimo de cuatro caracteres se aplica
+al registro; una clave incorrecta corta en login también responde 401.
+
+Registro y login devuelven el mismo contrato para permitir la futura sesión automática tras el alta:
+
+```json
+{
+  "token": "<JWT firmado>",
+  "usuario": {
+    "id": "<id de MongoDB como texto>",
+    "nombre": "Benjamin",
+    "correo": "benjamin@example.com",
+    "rol": "jugador",
+    "saldo": 1000,
+    "creado": "<fecha ISO 8601>"
+  }
+}
+```
+
+El hash bcrypt con costo 10 se guarda en MongoDB y nunca sale en una respuesta. Tampoco se
+devuelven clave, confirmación, `_id` ni `__v`. El JWT se firma con HS256, usa el ID del usuario
+en `sub`, incluye correo, fecha de emisión y vencimiento, y no contiene claves ni hashes.
+
+Para consultar datos se envía `Authorization: Bearer <token>`. El middleware verifica firma,
+algoritmo y vencimiento, deja `{ id, correo }` en `req.usuario` y permite continuar.
+Los demás routers de datos deben montarse con el mismo middleware en `app.js`, igual que usuarios;
+`/api/auth` queda público. `/api/salud` es un diagnóstico público, no una colección de datos de usuarios.
+No hay cierre de sesión ni renovación de tokens en el servidor en esta rama.
+
+### Comprobación manual de autenticación y persistencia
+
+Con MongoDB local activo y el `.env` configurado, ejecutar desde `backend/`:
+
+1. Arrancar la API con `npm start` y registrar una cuenta de desarrollo por `/api/auth/registro`.
+2. Guardar el ID recibido y comprobar `/api/usuarios/me` usando su token.
+3. Detener la API con Ctrl+C y volver a arrancarla con `npm start`.
+4. Hacer login con la misma cuenta y comprobar que conserva ID, saldo y fecha.
+
+Ejemplo de registro local (si el correo ya existe, responde 409):
+
+```bash
+curl -i http://localhost:8001/api/auth/registro \
+  -H 'Content-Type: application/json' \
+  -d '{"nombre":"Benjamin","correo":"benjamin@example.com","clave":"1234","confirmar":"1234"}'
+```
+
+La cuenta de prueba publicada para evaluación, la integración del frontend y la comprobación
+de estas rutas en EC2 quedan pendientes de las siguientes ramas; este ejemplo no crea una cuenta
+automáticamente al arrancar el servidor.
+
+Para probar las operaciones administrativas en una base de desarrollo, registra una segunda
+cuenta por la API y asigna el rol `admin` a esa cuenta en MongoDB. Vuelve a iniciar sesión con
+ella y usa su token para listar, consultar, crear, reemplazar, editar y eliminar una cuenta
+de prueba. Comprueba que el token de la primera cuenta permite consultar su perfil y recibe
+403 en las operaciones administrativas. Tras reiniciar la API, verifica que se conserva
+una edición y que una cuenta eliminada sigue devolviendo 404.
